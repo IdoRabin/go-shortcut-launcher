@@ -11,6 +11,8 @@
      the app. The launcher links here with the target in the hash, which never reaches the server:
        go.html#run=<Shortcut name>   -> shortcuts://run-shortcut?name=<Shortcut name>
        go.html#open=<kind>&id=<id>    -> a song, movie or series in its app (kinds listed in KINDS below)
+       Optional &at=YYYY_MM_DD_HH_MM_SS (local time the link was made or tapped) makes each link unique, so the same
+       item opens again; the page checks its format and writes it to the log. Other extra keys are ignored.
        go.html#log                    -> this device's open log, with Copy (for import into HQ)
      Guards: only Shortcut names (letters, digits, space, . _ -, max 80) or a known kind plus an ID that matches
      that kind's pattern are accepted, never a free URL. Hosts and paths are fixed in KINDS, so this is not an
@@ -43,7 +45,6 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
   const $ = id => document.getElementById(id);
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; } };
   const write = log => { try { localStorage.setItem(KEY, JSON.stringify(log.slice(-KEEP))); } catch {} };
-  const h = new URLSearchParams(location.hash.slice(1));
   const append = e => { const l = read(); l.push(e); write(l); };
   // More than LIMIT log entries in the last WINDOW_MS: no automatic jump, wait for a tap.
   const allowAuto = () => { const now = Date.now(); return read().filter(e => now - Date.parse(e.t) < WINDOW_MS).length < LIMIT; };
@@ -61,18 +62,26 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
     "imdb": {id: /^tt\d{7,10}$/, web: "https://www.imdb.com/title/{id}/", app: "imdb:///title/{id}/", label: "IMDb title", appName: "IMDb"}
   };
 
+  // Runs on load and again on every hash change: Safari reuses an open tab when a second link differs only in
+  // its hash, so without this the second tap would do nothing (Tono's phone test, 2026-12-20).
+  const render = () => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const at = h.get("at") || "";
+  const stamp = /^\d{4}(_\d{2}){5}$/.test(at) ? {at} : {};
+  for (const id of ["go", "alt", "logbox"]) $(id).hidden = true;
+  $("go").onclick = $("alt").onclick = null; $("go").href = $("alt").href = "#"; $("go").textContent = "Open"; $("m").textContent = "";
   if (h.has("log")) {
     const log = read();
     $("t").textContent = "Open log on this device";
     $("m").textContent = log.length + " entries. One JSON object per line.";
     $("logbox").hidden = false;
     $("logtext").value = log.map(e => JSON.stringify(e)).join("\n");
-    $("copy").addEventListener("click", async () => {
+    $("copy").onclick = async () => {
       const v = $("logtext").value; let ok = false;
       try { await navigator.clipboard.writeText(v); ok = true; } catch {}
       if (!ok) { $("logtext").select(); try { ok = document.execCommand("copy"); } catch {} }
       $("copy").textContent = ok ? "Copied" : "Selected: tap Copy in the menu";
-    });
+    };
   } else if (h.has("open")) {
     const kind = h.get("open") || "", id = (h.get("id") || "").trim(), k = Object.hasOwn(KINDS, kind) ? KINDS[kind] : null;
     if (!k || h.has("run") || !k.id.test(id)) {
@@ -81,15 +90,15 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
     } else {
       const web = k.web.replace("{id}", id), app = k.app ? k.app.replace("{id}", id) : "";
       const auto = !!app && allowAuto();
-      append({t: new Date().toISOString(), open: kind, id, auto});
+      append({t: new Date().toISOString(), open: kind, id, auto, ...stamp});
       $("t").textContent = "Opening " + k.label;
       // Primary button: the app link when there is one (works from Safari after a tap), else the web link.
       // Universal links (https) do not open the app after a script redirect (Apple DTS, TN3155), so they never auto-jump.
       $("go").textContent = "Open in " + k.appName; $("go").href = app || web; $("go").hidden = false;
-      $("go").addEventListener("click", () => append({t: new Date().toISOString(), open: kind, id, tap: true, via: app ? "app" : "web"}));
+      $("go").onclick = () => append({t: new Date().toISOString(), open: kind, id, tap: true, via: app ? "app" : "web"});
       if (app) {
         $("alt").href = web; $("alt").hidden = false;
-        $("alt").addEventListener("click", () => append({t: new Date().toISOString(), open: kind, id, tap: true, via: "web"}));
+        $("alt").onclick = () => append({t: new Date().toISOString(), open: kind, id, tap: true, via: "web"});
       }
       if (auto) { $("m").textContent = "If nothing happens, tap the button."; location.href = app; }
       else $("m").textContent = app ? "Many opens in the last minute, so this one waits for your tap." : "Tap the button to open it.";
@@ -103,14 +112,17 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
     } else {
       const url = "shortcuts://run-shortcut?name=" + encodeURIComponent(name);
       const auto = allowAuto();
-      append({t: new Date().toISOString(), run: name, auto});
+      append({t: new Date().toISOString(), run: name, auto, ...stamp});
       $("t").textContent = "Opening “" + name + "”";
       $("go").href = url; $("go").hidden = false;
-      $("go").addEventListener("click", () => append({t: new Date().toISOString(), run: name, tap: true}));
+      $("go").onclick = () => append({t: new Date().toISOString(), run: name, tap: true});
       if (auto) { $("m").textContent = "If nothing happens, tap Open."; location.href = url; }
       else $("m").textContent = "Many opens in the last minute, so this one waits for your tap.";
     }
   }
+  };
+  render();
+  window.addEventListener("hashchange", render);
 }
 </script>
 </body>
