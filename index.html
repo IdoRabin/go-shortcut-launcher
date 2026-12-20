@@ -10,9 +10,11 @@
      Pages inside the Claude app cannot open app links (shortcuts://), but they can open https links outside
      the app. The launcher links here with the target in the hash, which never reaches the server:
        go.html#run=<Shortcut name>   -> shortcuts://run-shortcut?name=<Shortcut name>
+       go.html#open=<kind>&id=<id>    -> a song, movie or series in its app (kinds listed in KINDS below)
        go.html#log                    -> this device's open log, with Copy (for import into HQ)
-     Guards: only Shortcut names are accepted (letters, digits, space, . _ -, max 80), never a free URL, so this
-     is not an open redirect. More than LIMIT opens in WINDOW_MS stops the automatic jump and asks for a tap.
+     Guards: only Shortcut names (letters, digits, space, . _ -, max 80) or a known kind plus an ID that matches
+     that kind's pattern are accepted, never a free URL. Hosts and paths are fixed in KINDS, so this is not an
+     open redirect. More than LIMIT opens in WINDOW_MS stops the automatic jump and asks for a tap.
      Log: kept only in this browser (localStorage), never sent anywhere. This file holds no personal data. -->
 <style>
 :root { color-scheme: light dark; }
@@ -20,6 +22,7 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 1
 main { text-align: center; padding: 24px; max-width: 560px; width: 100%; box-sizing: border-box; }
 .btn { display: inline-block; margin-top: 16px; padding: 14px 24px; background: #d52b1e; color: #fff; text-decoration: none; font: inherit; font-weight: 700; border: 0; border-radius: 2px; cursor: pointer; }
 p { color: GrayText; }
+.alt { display: inline-block; margin-top: 12px; color: inherit; }
 textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monospace; box-sizing: border-box; }
 </style>
 </head>
@@ -27,6 +30,7 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
 <main>
 <h1 id="t">Opening…</h1>
 <a id="go" class="btn" href="#" hidden>Open</a>
+<br><a id="alt" class="alt" href="#" hidden>Open the web page instead</a>
 <p id="m"></p>
 <div id="logbox" hidden>
   <textarea id="logtext" readonly aria-label="Open log"></textarea>
@@ -40,6 +44,22 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; } };
   const write = log => { try { localStorage.setItem(KEY, JSON.stringify(log.slice(-KEEP))); } catch {} };
   const h = new URLSearchParams(location.hash.slice(1));
+  const append = e => { const l = read(); l.push(e); write(l); };
+  // More than LIMIT log entries in the last WINDOW_MS: no automatic jump, wait for a tap.
+  const allowAuto = () => { const now = Date.now(); return read().filter(e => now - Date.parse(e.t) < WINDOW_MS).length < LIMIT; };
+
+  // Allowlist for #open. Each kind: ID pattern, web link (public), app link (custom scheme, may be informal), names.
+  // Status per link: see research/media-deep-links.md in the Daily Grind project files and README.md here.
+  const sp = type => ({id: /^[A-Za-z0-9]{22}$/, web: "https://open.spotify.com/" + type + "/{id}", app: "spotify:" + type + ":{id}", label: "Spotify " + type, appName: "Spotify"});
+  const atv = type => ({id: /^umc\.cmc\.[a-z0-9]{10,40}$/, web: "https://tv.apple.com/il/" + type + "/{id}", app: "", label: "Apple TV " + type, appName: "Apple TV"});
+  const KINDS = {
+    "spotify-track": sp("track"), "spotify-album": sp("album"), "spotify-playlist": sp("playlist"),
+    "spotify-artist": sp("artist"), "spotify-show": sp("show"), "spotify-episode": sp("episode"),
+    "youtube": {id: /^[A-Za-z0-9_-]{11}$/, web: "https://www.youtube.com/watch?v={id}", app: "youtube://www.youtube.com/watch?v={id}", label: "YouTube video", appName: "YouTube"},
+    "netflix": {id: /^\d{4,10}$/, web: "https://www.netflix.com/title/{id}", app: "nflx://www.netflix.com/title/{id}", label: "Netflix title", appName: "Netflix"},
+    "appletv-movie": atv("movie"), "appletv-show": atv("show"), "appletv-episode": atv("episode"),
+    "imdb": {id: /^tt\d{7,10}$/, web: "https://www.imdb.com/title/{id}/", app: "imdb:///title/{id}/", label: "IMDb title", appName: "IMDb"}
+  };
 
   if (h.has("log")) {
     const log = read();
@@ -53,6 +73,27 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
       if (!ok) { $("logtext").select(); try { ok = document.execCommand("copy"); } catch {} }
       $("copy").textContent = ok ? "Copied" : "Selected: tap Copy in the menu";
     });
+  } else if (h.has("open")) {
+    const kind = h.get("open") || "", id = (h.get("id") || "").trim(), k = Object.hasOwn(KINDS, kind) ? KINDS[kind] : null;
+    if (!k || h.has("run") || !k.id.test(id)) {
+      $("t").textContent = "Nothing to open";
+      $("m").textContent = "This link has no known kind, or its ID does not match that kind.";
+    } else {
+      const web = k.web.replace("{id}", id), app = k.app ? k.app.replace("{id}", id) : "";
+      const auto = !!app && allowAuto();
+      append({t: new Date().toISOString(), open: kind, id, auto});
+      $("t").textContent = "Opening " + k.label;
+      // Primary button: the app link when there is one (works from Safari after a tap), else the web link.
+      // Universal links (https) do not open the app after a script redirect (Apple DTS, TN3155), so they never auto-jump.
+      $("go").textContent = "Open in " + k.appName; $("go").href = app || web; $("go").hidden = false;
+      $("go").addEventListener("click", () => append({t: new Date().toISOString(), open: kind, id, tap: true, via: app ? "app" : "web"}));
+      if (app) {
+        $("alt").href = web; $("alt").hidden = false;
+        $("alt").addEventListener("click", () => append({t: new Date().toISOString(), open: kind, id, tap: true, via: "web"}));
+      }
+      if (auto) { $("m").textContent = "If nothing happens, tap the button."; location.href = app; }
+      else $("m").textContent = app ? "Many opens in the last minute, so this one waits for your tap." : "Tap the button to open it.";
+    }
   } else {
     const name = (h.get("run") || "").trim();
     const ok = name && name.length <= 80 && /^[\p{L}\p{N} ._-]+$/u.test(name);
@@ -61,14 +102,11 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
       $("m").textContent = "This link has no valid Shortcut name.";
     } else {
       const url = "shortcuts://run-shortcut?name=" + encodeURIComponent(name);
-      const now = Date.now(), log = read();
-      const recent = log.filter(e => now - Date.parse(e.t) < WINDOW_MS).length;
-      const auto = recent < LIMIT;
-      log.push({t: new Date(now).toISOString(), run: name, auto});
-      write(log);
+      const auto = allowAuto();
+      append({t: new Date().toISOString(), run: name, auto});
       $("t").textContent = "Opening “" + name + "”";
       $("go").href = url; $("go").hidden = false;
-      $("go").addEventListener("click", () => { const l = read(); l.push({t: new Date().toISOString(), run: name, tap: true}); write(l); });
+      $("go").addEventListener("click", () => append({t: new Date().toISOString(), run: name, tap: true}));
       if (auto) { $("m").textContent = "If nothing happens, tap Open."; location.href = url; }
       else $("m").textContent = "Many opens in the last minute, so this one waits for your tap.";
     }
