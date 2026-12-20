@@ -16,3 +16,13 @@ https links. This page receives the Shortcut name in the link's hash and hands
 - No personal data in this repository.
 
 Source of truth: Tonos-HQ `widgets/app-launcher/go.html` (ticket 0023). Copy changes from there.
+
+## drop/: share receiver (Tonos-HQ ticket 0034)
+
+    https://idorabin.github.io/go-shortcut-launcher/drop/#qd1.<data>
+
+Opens a shared contact or event straight in the phone's own save screen (approve or cancel there).
+The data rides in the link's hash, which never reaches the server: this repository and GitHub Pages
+store nothing. If the browser blocks the jump, the page shows the card with a Save button.
+Links are made by Tonos-HQ `tools/clipboard/make_share_link.py`.
+Source of truth: Daily Grind project files `widgets/qr-drop/qr-drop.html` (QR drop widget). Copy changes from there.
