@@ -6,8 +6,8 @@ Why: pages inside the Claude app cannot open app links such as `shortcuts://`, b
 https links. This page receives the Shortcut name in the link's hash and hands
 `shortcuts://run-shortcut?name=<name>` to iOS.
 
-    https://idorabin.github.io/Go-shortcut-launcher/#run=Open%20Kan   runs the Shortcut "Open Kan"
-    https://idorabin.github.io/Go-shortcut-launcher/#log              this device's open log, with Copy
+    https://idorabin.github.io/go-shortcut-launcher/#run=Open%20Kan   runs the Shortcut "Open Kan"
+    https://idorabin.github.io/go-shortcut-launcher/#log              this device's open log, with Copy
 
 - Accepts only a Shortcut name (letters, digits, space, `. _ -`, up to 80), never a URL, so it is not an open redirect.
 - More than 5 opens in one minute: the page stops opening on its own and waits for a tap.
