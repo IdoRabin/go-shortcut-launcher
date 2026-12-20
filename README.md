@@ -1,0 +1,1 @@
+# Go-shortcut-launcher
