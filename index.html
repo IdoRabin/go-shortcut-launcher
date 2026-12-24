@@ -10,6 +10,8 @@
      Pages inside the Claude app cannot open app links (shortcuts://), but they can open https links outside
      the app. The launcher links here with the target in the hash, which never reaches the server:
        go.html#run=<Shortcut name>   -> shortcuts://run-shortcut?name=<Shortcut name>
+       go.html#run=<name>&text=<word> -> the same, with one plain word as the Shortcut's text input
+                                        (lowercase letters and digits, max 12; e.g. "pause" for HQ Player)
        go.html#open=<kind>&id=<id>    -> a song, movie or series in its app (kinds listed in KINDS below)
        Optional &at=YYYY_MM_DD_HH_MM_SS (local time the link was made or tapped) makes each link unique, so the same
        item opens again; the page checks its format and writes it to the log. Other extra keys are ignored.
@@ -110,10 +112,12 @@ textarea { width: 100%; height: 12em; font: 13px/1.4 ui-monospace, Menlo, monosp
       $("t").textContent = "Nothing to open";
       $("m").textContent = "This link has no valid Shortcut name.";
     } else {
-      const url = "shortcuts://run-shortcut?name=" + encodeURIComponent(name);
+      const word = (h.get("text") || "").trim();
+      const input = /^[a-z0-9]{1,12}$/.test(word) ? "&input=text&text=" + word : "";  // anything else is dropped
+      const url = "shortcuts://run-shortcut?name=" + encodeURIComponent(name) + input;
       const auto = allowAuto();
-      append({t: new Date().toISOString(), run: name, auto, ...stamp});
-      $("t").textContent = "Opening “" + name + "”";
+      append({t: new Date().toISOString(), run: name, ...(input ? {text: word} : {}), auto, ...stamp});
+      $("t").textContent = "Opening “" + name + "”" + (input ? " (" + word + ")" : "");
       $("go").href = url; $("go").hidden = false;
       $("go").onclick = () => append({t: new Date().toISOString(), run: name, tap: true});
       if (auto) { $("m").textContent = "If nothing happens, tap Open."; location.href = url; }
